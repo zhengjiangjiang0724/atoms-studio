@@ -61,6 +61,7 @@ test('待办刷新与重开后保留，跟进可编辑优先级并组合筛选',
   const old = await addTask(board, '待办：验收持久化');
   await old.getByRole('button', { name: '完成' }).click();
   await expect(board.getByRole('heading', { name: '已完成 · 1' })).toBeVisible();
+  await expect(board.locator('body')).toHaveAttribute('data-save-state', 'saved');
   await page.getByTitle('刷新预览沙箱').click();
   await expect(old).toBeVisible();
   await page.reload();
@@ -84,6 +85,7 @@ test('待办刷新与重开后保留，跟进可编辑优先级并组合筛选',
   await expect(old).toBeVisible();
   await old.getByRole('combobox').selectOption('low');
   await expect(old).toHaveCount(0);
+  await expect(board.locator('body')).toHaveAttribute('data-save-state', 'saved');
 
   const projectUrl = page.url();
   await page.close();
@@ -96,6 +98,7 @@ test('待办刷新与重开后保留，跟进可编辑优先级并组合筛选',
   await restored.getByRole('button', { name: '删除' }).click();
   await full.locator('article').filter({ hasText: '准备发布' }).getByRole('button', { name: '删除' }).click();
   await expect(full.locator('article')).toHaveCount(0);
+  await expect(full.locator('body')).toHaveAttribute('data-save-state', 'saved');
   await reopened.reload();
   await expect(full.getByRole('button', { name: '新增任务' })).toBeEnabled();
   await expect(full.locator('article')).toHaveCount(0);

@@ -23,6 +23,8 @@
     { id: 'sample-4', title: '撰写技术取舍与路线图文档', status: 'todo', priority: 'medium' },
   ] : [];
   let latestSave = 0;
+  let latestSaveOk = true;
+  let pendingSaves = 0;
   let requestId = 0;
   let ready = false;
   const embedded = window.parent !== window;
@@ -61,6 +63,7 @@
       notice.textContent = '无法读取本地任务；本次更改可能无法保留。';
     } finally {
       ready = true;
+      document.body.dataset.saveState = notice.textContent ? 'error' : 'idle';
       form.querySelector('fieldset').disabled = false;
       render();
     }
@@ -68,15 +71,28 @@
 
   async function save() {
     const saveId = ++latestSave;
+    pendingSaves++;
+    document.body.dataset.saveState = 'saving';
     try {
       if (embedded) {
         if (!(await request('save', tasks)).ok) throw new Error('不可用');
       } else {
         localStorage.setItem(storageKey, JSON.stringify(tasks));
       }
-      if (latestSave === saveId) notice.textContent = '';
+      if (latestSave === saveId) {
+        latestSaveOk = true;
+        notice.textContent = '';
+      }
     } catch {
-      if (latestSave === saveId) notice.textContent = '无法保存到本地；刷新后可能丢失本次更改。';
+      if (latestSave === saveId) {
+        latestSaveOk = false;
+        notice.textContent = '无法保存到本地；刷新后可能丢失本次更改。';
+      }
+    } finally {
+      pendingSaves--;
+      if (pendingSaves === 0) {
+        document.body.dataset.saveState = latestSaveOk ? 'saved' : 'error';
+      }
     }
   }
 
