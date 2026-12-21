@@ -1030,8 +1030,8 @@ export function applyIncrementalMutation(
     );
   }
 
-  // 4. If user asked to add a new banner/announcement/feature section not yet present
-  if (/公告|横幅|优惠|banner|新增|添加|加上|模块|区块/.test(p) && !next.includes('data-atoms-addon')) {
+  // 4. Only add a banner when the request explicitly asks for one.
+  if (/公告|横幅|banner/.test(p) && !next.includes('data-atoms-addon')) {
     const bannerColor = variant === 'B' ? 'bg-indigo-600' : 'bg-emerald-600';
     const cleanNote = instruction.replace(/[<>"']/g, '').slice(0, 68);
     const addonBanner = `

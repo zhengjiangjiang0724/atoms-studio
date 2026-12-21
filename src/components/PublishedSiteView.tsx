@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { isTaskPreview } from '../lib/taskStorage';
+import { useTaskStorageBridge } from '../lib/useTaskStorageBridge';
 import { ExternalLink, PauseCircle, Sparkles } from 'lucide-react';
 import { getProjectBySlug, listVersions } from '../lib/db';
 import { decodePublishedSnapshot } from '../lib/sandboxBridge';
@@ -19,6 +21,8 @@ export const PublishedSiteView: React.FC<Props> = ({
   const [siteName, setSiteName] = useState('');
   const [showBadge, setShowBadge] = useState(true);
   const [htmlCode, setHtmlCode] = useState('');
+  const frame = useRef<HTMLIFrameElement>(null);
+  useTaskStorageBridge(frame, status === 'live' && isTaskPreview(htmlCode) ? `published:${slug}` : null);
 
   useEffect(() => {
     let cancelled = false;
@@ -125,6 +129,7 @@ export const PublishedSiteView: React.FC<Props> = ({
     <div className="w-screen h-screen relative overflow-hidden bg-white">
       <iframe
         title={siteName || slug}
+        ref={frame}
         srcDoc={htmlCode}
         sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
         className="w-full h-full border-0"

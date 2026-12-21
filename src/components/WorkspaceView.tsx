@@ -50,10 +50,14 @@ import {
 } from '../lib/sandboxBridge';
 import { ProjectChat } from './ProjectChat';
 import { PublishModal } from './PublishModal';
+import { gameProjectFiles, isLegacy2048, isReact2048, zipGameProject } from '../lib/game2048Project';
+import { isTaskPreview } from '../lib/taskStorage';
+import { useTaskStorageBridge } from '../lib/useTaskStorageBridge';
 
 interface Props {
   project: AtomsProject;
   initialPrompt?: string | null;
+  fullscreen?: boolean;
   isDark: boolean;
   modelSettings: ModelSettings;
   onToggleTheme: () => void;
@@ -68,6 +72,7 @@ type ViewportSize = 'desktop' | 'tablet' | 'mobile';
 export const WorkspaceView: React.FC<Props> = ({
   project,
   initialPrompt,
+  fullscreen = false,
   isDark,
   modelSettings,
   onToggleTheme,
@@ -100,6 +105,7 @@ export const WorkspaceView: React.FC<Props> = ({
   // Code Editor State
   const [codeDraft, setCodeDraft] = useState('');
   const [codeDirty, setCodeDirty] = useState(false);
+  const [selectedSource, setSelectedSource] = useState('src/Game.jsx');
 
   // Runtime Error Issue Report (bottom-left notification + Resolve + Stack drawer)
   const [runtimeIssue, setRuntimeIssue] = useState<RuntimeIssue | null>(null);
@@ -115,6 +121,8 @@ export const WorkspaceView: React.FC<Props> = ({
   const [raceSplit, setRaceSplit] = useState<'split' | 'A' | 'B'>('split');
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const raceARef = useRef<HTMLIFrameElement | null>(null);
+  const raceBRef = useRef<HTMLIFrameElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const initialTriggeredRef = useRef(false);
   const curProjectRef = useRef(curProject);
@@ -126,6 +134,14 @@ export const WorkspaceView: React.FC<Props> = ({
     versions.find((v) => v.id === curProject.activeVersionId) ||
     versions[versions.length - 1] ||
     null;
+
+  const activeCode = activeVersion?.code ?? null;
+  const reactGame = isReact2048(activeCode);
+  const reactExport = reactGame || isLegacy2048(activeCode) || (!!activeVersion && /\b2048\b/.test(curProject.description));
+  const sourceFiles = reactGame && tab === 'code' && activeCode ? gameProjectFiles(activeCode) : null;
+  useTaskStorageBridge(iframeRef, isTaskPreview(activeCode) ? curProject.id : null);
+  useTaskStorageBridge(raceARef, isTaskPreview(activeVersion?.raceCandidates?.A.code ?? null) ? `${curProject.id}:race:A` : null);
+  useTaskStorageBridge(raceBRef, isTaskPreview(activeVersion?.raceCandidates?.B.code ?? null) ? `${curProject.id}:race:B` : null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -248,6 +264,7 @@ export const WorkspaceView: React.FC<Props> = ({
   // Listen to iframe postMessage events (Runtime Error Bridge + Visual Edit Selection & Commit)
   useEffect(() => {
     const handler = async (ev: MessageEvent) => {
+      if (ev.source !== iframeRef.current?.contentWindow) return;
       const data = ev.data || {};
       if (data.type === 'ATOMS_RUNTIME_ERROR') {
         setRuntimeIssue({
@@ -534,26 +551,38 @@ export const WorkspaceView: React.FC<Props> = ({
     await executeWorkflow(fixPrompt, { isErrorResolve: true, recordUserMsg: true });
   };
 
-  const downloadHtml = () => {
+  const downloadVersion = () => {
     if (!activeVersion) return;
-    const blob = new Blob([activeVersion.code], { type: 'text/html' });
+    const blob = reactExport
+      ? new Blob([zipGameProject(activeVersion.code)], { type: 'application/zip' })
+      : new Blob([activeVersion.code], { type: 'text/html' });
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${curProject.publish.slug || 'atoms-app'}-v${activeVersion.versionNumber}.html`;
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = `${curProject.publish.slug || 'atoms-app'}-v${activeVersion.versionNumber}.${reactExport ? 'zip' : 'html'}`;
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     setShareMenuOpen(false);
-    showToast('已导出独立可运行的 HTML 源码文件');
+    showToast(reactExport ? '已导出 React 多文件项目' : '已导出独立 HTML 源码');
   };
 
   const openPreviewNewTab = () => {
     if (!activeVersion) return;
-    const blob = new Blob([activeVersion.code], { type: 'text/html' });
-    window.open(URL.createObjectURL(blob), '_blank');
+    const hash = `#/project/${encodeURIComponent(curProject.id)}?view=preview`;
+    window.open(hash, '_blank', 'noopener');
   };
 
   const instrumentedHtml = activeVersion
-    ? buildInstrumentedPreviewHtml(activeVersion.code, visualEdit)
+    ? buildInstrumentedPreviewHtml(activeVersion.code, visualEdit && !reactGame)
     : '';
+
+  if (fullscreen) {
+    return activeVersion ? (
+      <iframe ref={iframeRef} title={curProject.name} srcDoc={activeVersion.code}
+        sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
+        className="block w-screen h-screen border-0 bg-white" />
+    ) : <p className="p-4">正在载入项目预览…</p>;
+  }
 
   return (
     <div
@@ -672,10 +701,10 @@ export const WorkspaceView: React.FC<Props> = ({
                   <Share2 className="w-3.5 h-3.5 text-emerald-400" /> 复制工作台链接
                 </button>
                 <button
-                  onClick={downloadHtml}
+                  onClick={downloadVersion}
                   className="w-full p-2 rounded-xl hover:bg-emerald-500/10 text-left font-medium flex items-center gap-2"
                 >
-                  <Download className="w-3.5 h-3.5 text-sky-400" /> 导出当前版本 (.html)
+                  <Download className="w-3.5 h-3.5 text-sky-400" /> 导出当前版本 {reactExport ? '(.zip)' : '(.html)'}
                 </button>
               </div>
             )}
@@ -813,6 +842,7 @@ export const WorkspaceView: React.FC<Props> = ({
 
                 {/* Visual Edit Toggle */}
                 <button
+                  disabled={reactGame || isTaskPreview(activeCode)}
                   onClick={toggleVisualEdit}
                   title="开启后点击预览页任意元素可直接改文案/颜色或发局部 AI 指令"
                   className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition ${
@@ -1091,6 +1121,7 @@ export const WorkspaceView: React.FC<Props> = ({
                           </div>
                           <iframe
                             title={cand.label}
+                            ref={candKey === 'A' ? raceARef : raceBRef}
                             srcDoc={cand.code}
                             sandbox="allow-scripts allow-forms allow-modals"
                             className="flex-1 w-full border-0 bg-white"
@@ -1108,27 +1139,33 @@ export const WorkspaceView: React.FC<Props> = ({
                     isDark ? 'bg-zinc-900/50 border-zinc-800' : 'bg-stone-50 border-stone-200'
                   }`}
                 >
-                  <span className="font-mono opacity-65">
-                    index.html · {codeDraft.split('\n').length} lines ({codeDraft.length} bytes)
-                  </span>
+                  {sourceFiles ? (
+                    <label>React 源码 <select value={selectedSource} onChange={(e) => setSelectedSource(e.target.value)} className="bg-transparent font-mono">
+                      {Object.keys(sourceFiles).map((name) => <option key={name} value={name}>{name}</option>)}
+                    </select></label>
+                  ) : (
+                    <span className="font-mono opacity-65">index.html · {codeDraft.split('\n').length} 行</span>
+                  )}
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={downloadHtml}
+                      onClick={downloadVersion}
                       className="px-2.5 py-1 rounded-lg border border-current/15 font-medium flex items-center gap-1 hover:bg-zinc-500/10"
                     >
-                      <Download className="w-3.5 h-3.5" /> 下载 .html
+                      <Download className="w-3.5 h-3.5" /> 下载 {reactExport ? 'React .zip' : '.html'}
                     </button>
-                    <button
+                    {!sourceFiles && <button
                       disabled={!codeDirty}
                       onClick={handleSaveManualCode}
                       className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-35 text-zinc-950 font-bold flex items-center gap-1"
                     >
                       <Check className="w-3.5 h-3.5" /> 保存为新版本并预览
-                    </button>
+                    </button>}
                   </div>
                 </div>
                 <textarea
-                  value={codeDraft}
+                  aria-label={sourceFiles ? 'React 源码（只读）' : 'HTML 源码'}
+                  readOnly={!!sourceFiles}
+                  value={sourceFiles ? sourceFiles[selectedSource] : codeDraft}
                   onChange={(e) => {
                     setCodeDraft(e.target.value);
                     setCodeDirty(true);

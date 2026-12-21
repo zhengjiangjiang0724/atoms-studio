@@ -23,6 +23,7 @@ interface RouteState {
   id?: string;
   slug?: string;
   snapshot?: string | null;
+  fullscreen?: boolean;
 }
 
 function parseHashRoute(): RouteState {
@@ -32,7 +33,7 @@ function parseHashRoute(): RouteState {
 
   if (pathPart.startsWith('/project/')) {
     const id = pathPart.replace('/project/', '').trim();
-    if (id) return { view: 'workspace', id };
+    if (id) return { view: 'workspace', id, fullscreen: params.get('view') === 'preview' };
   }
   if (pathPart.startsWith('/site/')) {
     const slug = pathPart.replace('/site/', '').trim();
@@ -153,7 +154,8 @@ export const App: React.FC = () => {
         <WorkspaceView
           key={activeProject.id}
           project={activeProject}
-          initialPrompt={pendingInitialPrompt}
+          initialPrompt={route.fullscreen ? null : pendingInitialPrompt}
+          fullscreen={route.fullscreen}
           isDark={isDark}
           modelSettings={modelSettings}
           onToggleTheme={() => setIsDark(!isDark)}

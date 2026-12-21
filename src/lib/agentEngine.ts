@@ -8,6 +8,7 @@ import {
 } from '../types/atoms';
 import { saveMessage, saveProject, saveVersion } from './db';
 import { compileIntentDrivenHtml } from './localCompiler';
+import { buildKnownProject } from './knownProjects';
 import { analyzeSeo } from './sandboxBridge';
 
 export interface AgentProgressState {
@@ -144,6 +145,7 @@ STRICT RULES:
   // Tier 3: Instant Local Intent-Driven App Compiler (zero rate-limit fallback)
   const variant = styleDirective?.includes('Variant B') ? 'B' : 'A';
   const compiled = compileIntentDrivenHtml(prompt, previousCode, variant);
+  if (previousCode && compiled === previousCode) throw new Error('本地构建器未能落实这项改动，现有版本已保留。');
   return {
     code: compiled,
     engine: 'local-compiler',
@@ -399,25 +401,20 @@ export async function runMultiAgentWorkflow(params: {
 
     const t0 = Date.now();
 
-    if (raceMode && !isErrorResolve) {
-      // Variant A uses primary LLM tier; Variant B uses contrasting style directive
-      const resA = await generateHtmlWithLlm({
-        prompt,
-        previousCode,
-        styleDirective: 'Variant A: Modern sleek high-contrast workspace aesthetic with crisp cards and vibrant accents.',
-        settings,
-        signal,
-      });
+    const generateCandidate = (variant: 'A' | 'B', styleDirective?: string): Promise<LlmCodeResult> => {
+      const code = buildKnownProject(prompt, previousCode, project.description, variant);
+      if (code !== null) return Promise.resolve({ code, engine: 'local-compiler', note: '由内置应用构建器生成' });
+      return generateHtmlWithLlm({ prompt, previousCode, styleDirective, settings, signal });
+    };
 
+    if (raceMode && !isErrorResolve) {
+      const resA = await generateCandidate('A', 'Variant A: Modern high-contrast workspace with crisp cards.');
+      const knownB = buildKnownProject(prompt, previousCode, project.description, 'B');
       let resB: LlmCodeResult;
-      if (settings.provider === 'custom' && settings.apiKey.trim()) {
-        resB = await generateHtmlWithLlm({
-          prompt,
-          previousCode,
-          styleDirective: 'Variant B: Clean editorial light/dark contrasting layout with distinct visual hierarchy.',
-          settings,
-          signal,
-        });
+      if (knownB !== null) {
+        resB = { code: knownB, engine: 'local-compiler', note: '由内置应用构建器生成方案 B' };
+      } else if (settings.provider === 'custom' && settings.apiKey.trim()) {
+        resB = await generateCandidate('B', 'Variant B: Clean editorial layout with distinct visual hierarchy.');
       } else {
         // Avoid 45s IP rate-limit collision on anonymous endpoint for 2nd concurrent candidate
         const codeB = compileIntentDrivenHtml(prompt, previousCode, 'B');
@@ -496,12 +493,7 @@ export async function runMultiAgentWorkflow(params: {
       });
     } else {
       // Standard Single-Target Build / Follow-up / Error Resolve
-      const res = await generateHtmlWithLlm({
-        prompt,
-        previousCode,
-        settings,
-        signal,
-      });
+      const res = await generateCandidate('A');
 
       const elapsed = Math.max(600, Date.now() - t0);
       const seo = analyzeSeo(res.code);
