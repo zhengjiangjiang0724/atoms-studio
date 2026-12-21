@@ -38,10 +38,29 @@ export function isTaskPreview(html: string | null): boolean {
   return !!html?.includes('<meta name="atoms-project" content="task-board">');
 }
 
-export function handleTaskStorageMessage(event: MessageEvent, frame: Window | null | undefined, projectId: string): boolean {
-  if (!frame || event.source !== frame || event.origin !== 'null' || event.data?.channel !== TASK_STORAGE_CHANNEL) return false;
-  const { operation, requestId, tasks } = event.data;
-  if ((operation !== 'load' && operation !== 'save') || !Number.isSafeInteger(requestId)) return false;
+function applyChange(current: TaskRecord[], change: unknown): TaskRecord[] {
+  if (!change || typeof change !== 'object') throw new Error('任务变更无效');
+  const data = change as Record<string, unknown>;
+  if (data.kind === 'add') {
+    const added = normalizeTasks([data.task]);
+    if (!added || current.some(task => String(task.id) === String(added[0].id)) || current.length >= MAX_TASKS) throw new Error('无法新增任务');
+    return [...added, ...current];
+  }
+  if (typeof data.id !== 'string' && !Number.isSafeInteger(data.id)) throw new Error('任务编号无效');
+  if (data.kind === 'delete') return current.filter(task => task.id !== data.id);
+  if (data.kind === 'status' && STATUSES.includes(data.value as TaskRecord['status'])) {
+    return current.map(task => task.id === data.id ? { ...task, status: data.value as TaskRecord['status'] } : task);
+  }
+  if (data.kind === 'priority' && PRIORITIES.includes(data.value as TaskRecord['priority'])) {
+    return current.map(task => task.id === data.id ? { ...task, priority: data.value as TaskRecord['priority'] } : task);
+  }
+  throw new Error('不支持的任务变更');
+}
+
+export async function handleTaskStorageMessage(event: MessageEvent, frame: Window | null | undefined, projectId: string): Promise<void> {
+  if (!frame || event.source !== frame || event.origin !== 'null' || event.data?.channel !== TASK_STORAGE_CHANNEL) return;
+  const { operation, requestId, change, initialTasks } = event.data;
+  if ((operation !== 'load' && operation !== 'mutate') || !Number.isSafeInteger(requestId)) return;
   let result: TaskRecord[] | null = null;
   let ok = true;
   try {
@@ -49,13 +68,17 @@ export function handleTaskStorageMessage(event: MessageEvent, frame: Window | nu
     if (operation === 'load') {
       result = loadTasks(window.localStorage, key);
     } else {
-      const valid = normalizeTasks(tasks);
-      if (!valid) throw new Error('无效的任务列表');
-      window.localStorage.setItem(key, JSON.stringify(valid));
+      result = await navigator.locks.request(key, () => {
+        const existing = loadTasks(window.localStorage, key);
+        const initial = normalizeTasks(initialTasks);
+        if (existing === null && initial === null) throw new Error('初始任务无效');
+        const next = applyChange(existing ?? initial!, change);
+        window.localStorage.setItem(key, JSON.stringify(next));
+        return next;
+      });
     }
   } catch {
     ok = false;
   }
   frame.postMessage({ channel: TASK_STORAGE_CHANNEL, operation: 'result', requestId, ok, tasks: result }, '*');
-  return true;
 }

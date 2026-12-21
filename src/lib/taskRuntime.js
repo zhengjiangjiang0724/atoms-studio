@@ -22,6 +22,7 @@
     { id: 'sample-3', title: '验证响应式移动端布局细节', status: 'todo', priority: 'low' },
     { id: 'sample-4', title: '撰写技术取舍与路线图文档', status: 'todo', priority: 'medium' },
   ] : [];
+  const initialTasks = tasks;
   let latestSave = 0;
   let latestSaveOk = true;
   let pendingSaves = 0;
@@ -39,7 +40,7 @@
       }, 2000);
       pending.set(id, data => { clearTimeout(timer); resolve(data); });
     });
-    parent.postMessage({ channel: CHANNEL, operation, requestId: id, tasks: value }, '*');
+    parent.postMessage({ channel: CHANNEL, operation, requestId: id, change: value, initialTasks }, '*');
     return promise;
   }
 
@@ -69,19 +70,32 @@
     }
   }
 
-  async function save() {
+  function applyChange(list, change) {
+    if (change.kind === 'add') {
+      if (list.length >= 500) throw new Error('任务数量已达上限');
+      return [change.task, ...list];
+    }
+    if (change.kind === 'delete') return list.filter(task => task.id !== change.id);
+    return list.map(task => task.id === change.id ? { ...task, [change.kind]: change.value } : task);
+  }
+
+  async function save(change) {
     const saveId = ++latestSave;
     pendingSaves++;
     document.body.dataset.saveState = 'saving';
     try {
-      if (embedded) {
-        if (!(await request('save', tasks)).ok) throw new Error('不可用');
-      } else {
-        localStorage.setItem(storageKey, JSON.stringify(tasks));
-      }
+      const result = embedded ? await request('mutate', change) : await navigator.locks.request(storageKey, () => {
+        const current = JSON.parse(localStorage.getItem(storageKey)) ?? initialTasks;
+        const next = applyChange(current, change);
+        localStorage.setItem(storageKey, JSON.stringify(next));
+        return { ok: true, tasks: next };
+      });
+      if (!result.ok || !Array.isArray(result.tasks)) throw new Error('不可用');
       if (latestSave === saveId) {
         latestSaveOk = true;
         notice.textContent = '';
+        tasks = result.tasks;
+        render();
       }
     } catch {
       if (latestSave === saveId) {
@@ -111,8 +125,10 @@
   }
 
   function replaceTask(id, patch) {
-    tasks = patch ? tasks.map(task => task.id === id ? { ...task, ...patch } : task) : tasks.filter(task => task.id !== id);
-    void save();
+    const change = !patch ? { kind: 'delete', id } : patch.priority
+      ? { kind: 'priority', id, value: patch.priority } : { kind: 'status', id, value: patch.status };
+    tasks = applyChange(tasks, change);
+    void save(change);
     render();
   }
 
@@ -168,11 +184,13 @@
       return;
     }
     const id = (typeof crypto.randomUUID === 'function') ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2);
-    tasks = [{ id, title: title.value.trim(), status: 'todo', priority: hasPriority ? priority.value : 'medium' }, ...tasks];
+    const task = { id, title: title.value.trim(), status: 'todo', priority: hasPriority ? priority.value : 'medium' };
+    const change = { kind: 'add', task };
+    tasks = applyChange(tasks, change);
     title.value = '';
-    if (hasPriority && filter.value !== 'all' && filter.value !== tasks[0].priority) filter.value = 'all';
+    if (hasPriority && filter.value !== 'all' && filter.value !== task.priority) filter.value = 'all';
     if (hasPriority && statusFilter.value !== 'all' && statusFilter.value !== 'todo') statusFilter.value = 'all';
-    void save();
+    void save(change);
     render();
   });
   filter?.addEventListener('change', render);

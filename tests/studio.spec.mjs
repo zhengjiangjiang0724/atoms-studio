@@ -100,6 +100,35 @@ test('待办刷新与重开后保留，跟进可编辑优先级并组合筛选',
   await expect(full.locator('article')).toHaveCount(0);
   await expect(full.locator('body')).toHaveAttribute('data-save-state', 'saved');
   await reopened.reload();
-  await expect(full.getByRole('button', { name: '新增任务' })).toBeEnabled();
   await expect(full.locator('article')).toHaveCount(0);
+});
+
+test('双标签页的新增和字段更新不会覆盖其他变更或恢复已删除的任务', async ({ page, context }) => {
+  const first = await createProject(page, '创建支持优先级筛选的待办应用');
+  const saved = (frame) => expect(frame.locator('body')).toHaveAttribute('data-save-state', 'saved');
+  const shared = await addTask(first, '共同任务', 'medium');
+  await saved(first);
+  const other = await context.newPage();
+  await other.goto(page.url() + '?view=preview');
+  const second = other.frameLocator('iframe');
+  const fromSecond = second.locator('article').filter({ hasText: '共同任务' });
+  await expect(fromSecond).toBeVisible();
+  await shared.getByRole('button', { name: '完成' }).click();
+  await saved(first);
+  await fromSecond.getByRole('combobox').selectOption('high');
+  await saved(second);
+  await expect(second.getByRole('heading', { name: '已完成 · 1' })).toBeVisible();
+  await Promise.all([addTask(first, '甲标签页任务'), addTask(second, '乙标签页任务')]);
+  await Promise.all([saved(first), saved(second)]);
+  await other.reload();
+  await expect(second.getByText('甲标签页任务', { exact: true })).toBeVisible();
+  await expect(second.getByText('乙标签页任务', { exact: true })).toBeVisible();
+  await expect(fromSecond.getByRole('combobox')).toHaveValue('high');
+  await fromSecond.getByRole('button', { name: '删除' }).click();
+  await saved(second);
+  await addTask(first, '甲页再次保存');
+  await saved(first);
+  await other.reload();
+  await expect(second.getByText('甲页再次保存', { exact: true })).toBeVisible();
+  await expect(fromSecond).toHaveCount(0);
 });

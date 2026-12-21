@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { isTaskPreview } from '../lib/taskStorage';
+import { upgradeTaskRuntime } from '../lib/taskBoard';
 import { useTaskStorageBridge } from '../lib/useTaskStorageBridge';
 import { ExternalLink, PauseCircle, Sparkles } from 'lucide-react';
 import { getProjectBySlug, listVersions } from '../lib/db';
@@ -130,7 +131,7 @@ export const PublishedSiteView: React.FC<Props> = ({
       <iframe
         title={siteName || slug}
         ref={frame}
-        srcDoc={htmlCode}
+        srcDoc={upgradeTaskRuntime(htmlCode)}
         sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
         className="w-full h-full border-0"
       />

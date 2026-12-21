@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import gameBundle from 'virtual:game2048-bundle';
+import gamePayload from '../game2048/preview-payload.txt?raw';
 import entry from '../game2048/main.jsx?raw';
 import game from '../game2048/Game.jsx?raw';
 import rules from '../game2048/game.js?raw';
@@ -18,6 +18,7 @@ export function isLegacy2048(html: string | null): boolean {
 }
 
 export function buildReact2048(title: string, variant: 'A' | 'B'): string {
+  const gameBundle = new TextDecoder().decode(Uint8Array.from(atob(gamePayload), char => char.charCodeAt(0)));
   return `<!doctype html>
 <html lang="zh-CN">
 <head>

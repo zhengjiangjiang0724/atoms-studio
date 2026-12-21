@@ -1,5 +1,11 @@
 import runtime from './taskRuntime.js?raw';
+import { isTaskPreview } from './taskStorage';
 import { escapeHtml } from './game2048Project';
+
+export function upgradeTaskRuntime(html: string): string {
+  if (!isTaskPreview(html)) return html;
+  return html.replace(/<script>\s*\(\(\) => \{\s*const CHANNEL = 'atoms-tasks-v1';[\s\S]*?<\/script>/, () => `<script>${runtime}</script>`);
+}
 
 export const TASK_INTENT = /待办|to[\s-]?do|任务清单|任务列表|task list|番茄|pomodoro|focusflow|敏捷看板|kanban/i;
 export const PRIORITY_INTENT = /优先级|优先度|筛选|过滤|priorit|filter/i;

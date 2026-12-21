@@ -52,6 +52,7 @@ import { ProjectChat } from './ProjectChat';
 import { PublishModal } from './PublishModal';
 import { gameProjectFiles, isLegacy2048, isReact2048, zipGameProject } from '../lib/game2048Project';
 import { isTaskPreview } from '../lib/taskStorage';
+import { upgradeTaskRuntime } from '../lib/taskBoard';
 import { useTaskStorageBridge } from '../lib/useTaskStorageBridge';
 
 interface Props {
@@ -555,7 +556,7 @@ export const WorkspaceView: React.FC<Props> = ({
     if (!activeVersion) return;
     const blob = reactExport
       ? new Blob([zipGameProject(activeVersion.code)], { type: 'application/zip' })
-      : new Blob([activeVersion.code], { type: 'text/html' });
+      : new Blob([upgradeTaskRuntime(activeVersion.code)], { type: 'text/html' });
     const a = document.createElement('a');
     const url = URL.createObjectURL(blob);
     a.href = url;
@@ -573,12 +574,12 @@ export const WorkspaceView: React.FC<Props> = ({
   };
 
   const instrumentedHtml = activeVersion
-    ? buildInstrumentedPreviewHtml(activeVersion.code, visualEdit && !reactGame)
+    ? buildInstrumentedPreviewHtml(upgradeTaskRuntime(activeVersion.code), visualEdit && !reactGame)
     : '';
 
   if (fullscreen) {
     return activeVersion ? (
-      <iframe ref={iframeRef} title={curProject.name} srcDoc={activeVersion.code}
+      <iframe ref={iframeRef} title={curProject.name} srcDoc={upgradeTaskRuntime(activeVersion.code)}
         sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
         className="block w-screen h-screen border-0 bg-white" />
     ) : <p className="p-4">正在载入项目预览…</p>;
@@ -1122,7 +1123,7 @@ export const WorkspaceView: React.FC<Props> = ({
                           <iframe
                             title={cand.label}
                             ref={candKey === 'A' ? raceARef : raceBRef}
-                            srcDoc={cand.code}
+                            srcDoc={upgradeTaskRuntime(cand.code)}
                             sandbox="allow-scripts allow-forms allow-modals"
                             className="flex-1 w-full border-0 bg-white"
                           />
